@@ -439,9 +439,13 @@
          {concurso}_tipo_N.pdf, e os cargos disputavam o mesmo nome: nos 9
          concursos coletados, 88 cadernos se perderam. Também passa a
          coletar o cargo de caderno único (o link é o nome do cargo): mais 9
-   - [ ] FGV no gpu01: atualizar o scheduler, tirar os {concurso}_tipo_N.pdf
-         antigos (disco e estado) e coletar de novo os 9 concursos. Sem
-         tirar, o mesmo caderno fica com dois nomes
+   - [X] FGV no gpu01 (03/12): scheduler no 22e2a82, os 36
+         {concurso}_tipo_N.pdf movidos para raw/descartados/nome_sem_cargo e
+         os 9 concursos coletados de novo: 133 cadernos
+   - [ ] Fixar as versões do requirements.txt: um build completo no gpu01
+         trocaria pika, PyMuPDF, cryptography e outros sem avisar (visto em
+         03/12). A imagem de lá foi feita em cima da anterior, só com o
+         fgv.py novo
    - [ ] FGV: comunicado, espelho de correção e prova prática ainda entram
          como prova (ex.: rfb22_comunicado_prova_objetiva_receita.pdf)
    - [ ] FGV: páginas antigas guardam o PDF fora de /concursos/ e não são
