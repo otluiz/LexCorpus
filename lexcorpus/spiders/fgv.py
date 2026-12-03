@@ -17,9 +17,11 @@ prova é aplicada, surge a seção de gabaritos/cadernos com esta estrutura:
 
 PECULIARIDADES TRATADAS AQUI:
   1. Os nomes dos PDFs são OPACOS (b1101.pdf, ic7i2fda65.pdf) — quem carrega
-     o significado é o TEXTO DO LINK ("Tipo 1") e o CABEÇALHO da seção
+     o significado é o TEXTO DO LINK ("Tipo 1") e o CABEÇALHO logo acima, que
+     é o cargo com o turno ("Auditor Fiscal (Manhã)") ou, no CNU, o bloco
      ("Bloco Temático 1: ..."). O spider percorre o documento EM ORDEM
-     mantendo o bloco corrente e o associa a cada caderno.
+     mantendo o cargo corrente e o associa a cada caderno. Cargo com um
+     caderno só não tem "Tipo N": o link é o próprio nome do cargo.
   2. Só entram PDFs sob /sites/default/files/concursos/ — o rodapé do site
      tem termos de uso/aviso de cookies em PDF que NÃO são do concurso.
   3. O concurso cpnu2 vive na RAIZ (/cpnu2), não em /concursos/{slug} —
@@ -56,6 +58,7 @@ from urllib.parse import urljoin, urlparse
 import scrapy
 
 from .base import LexCorpusSpider
+from ..heuristics import RE_OBJETIVA, eh_discursivo
 from ..util import slugify
 
 
@@ -63,7 +66,9 @@ CONCURSOS_BASE = "https://conhecimento.fgv.br/concursos/{slug}"
 LISTAGEM_URL = "https://conhecimento.fgv.br/concursos"
 
 _RE_TIPO = re.compile(r"^tipo\s*(\d+)$", re.I)
-_RE_BLOCO = re.compile(r"bloco\s+tem[áa]tico\s*(\d+)\s*[:\-–]?\s*(.*)", re.I)
+_RE_SECAO = re.compile(r"^provas?\b", re.I)      # "Prova Objetiva", "Provas Escritas"
+_RE_NIVEL = re.compile(r"^n[íi]vel\b", re.I)     # "Nível Superior"
+
 
 class FgvSpider(LexCorpusSpider):
     name = "fgv"
@@ -173,17 +178,24 @@ class FgvSpider(LexCorpusSpider):
 
         vistos = set()
         n = 0
-        bloco_atual = None   # {"slug": ..., "rotulo": ...} do cabeçalho corrente
+        nomes = set()
+        secao = ""           # "Prova Objetiva", "Prova Discursiva"...
+        cargo = None         # cabeçalho logo acima dos links "Tipo N"
 
         # percorre o documento EM ORDEM: cabeçalhos atualizam o contexto,
         # links de PDF consomem o contexto
         for el in response.css("p, h2, h3, h4, li"):
-            texto_el = " ".join(el.css("::text").getall()).strip()
-            m_bloco = _RE_BLOCO.search(texto_el)
-            if m_bloco and not el.css("a"):
-                num, nome_bloco = m_bloco.group(1), m_bloco.group(2).strip()
-                rotulo = f"Bloco Temático {num}" + (f": {nome_bloco}" if nome_bloco else "")
-                bloco_atual = {"slug": slugify(rotulo), "rotulo": rotulo}
+            texto_el = " ".join(" ".join(el.css("::text").getall()).split())
+            classe = el.attrib.get("class", "")
+            if not el.css("a[href]"):
+                if _RE_SECAO.match(texto_el):
+                    secao, cargo = texto_el, None
+                elif _RE_NIVEL.match(texto_el):
+                    cargo = None
+                elif texto_el:
+                    cargo = texto_el
+            elif "Indent" not in classe and not _RE_TIPO.match(texto_el):
+                secao, cargo = "", None      # outro evento da página: a seção acabou
 
             for a in el.css("a[href]"):
                 href = a.attrib.get("href", "")
@@ -199,20 +211,44 @@ class FgvSpider(LexCorpusSpider):
                     continue
                 vistos.add(pdf_url)
 
-                texto_link = " ".join(a.css("::text").getall()).strip()
-                if not self.eh_relevante(texto_link, pdf_url):
+                texto_link = " ".join(" ".join(a.css("::text").getall()).split())
+                m_tipo = _RE_TIPO.match(texto_link)
+                # caderno único: o gabarito da FGV o chama de tipo 1
+                unico = (not m_tipo and "Indent1" in classe
+                         and RE_OBJETIVA.search(secao)
+                         and not self.RE_GAB.search(texto_link)
+                         and not eh_discursivo(texto_link))
+                if m_tipo and eh_discursivo(secao):
+                    self.logger.info("discursiva, ignorado: %s", pdf_url)
+                    continue
+                # caderno não passa pelo descarte por palavra: o cargo está na
+                # URL, e "recursos-humanos" casaria com "recurso"
+                if not (m_tipo or unico) and not self.eh_relevante(texto_link, pdf_url):
                     self.logger.info("descartado: %s", pdf_url)
                     continue
 
-                papel, tipo_prova, cargos_rotulo, multi = self._classificar(
-                    texto_link, pdf_url, bloco_atual
-                )
+                if m_tipo or unico:
+                    rotulo = (texto_link if unico else cargo) or "Geral"
+                    papel, multi = "prova", False
+                    tipo_prova = m_tipo.group(1) if m_tipo else "1"
+                    cargos_rotulo = {slugify(rotulo): rotulo}
+                else:
+                    papel, tipo_prova, cargos_rotulo, multi = self._classificar(
+                        texto_link, pdf_url)
                 if papel is None:
                     self.logger.info("não classificável, ignorado: %s", pdf_url)
                     continue
 
                 nome = self._nome_final(pdf_url, papel, concurso,
-                                        bloco_atual, tipo_prova)
+                                        cargo if m_tipo else None,
+                                        tipo_prova if m_tipo else None)
+                if nome in nomes:
+                    # shortcut: a prova mais nova da página fica com o nome curto;
+                    # se surgir uma reaplicação do mesmo cargo depois da coleta,
+                    # pôr a seção no nome.
+                    self.logger.warning("nome repetido na página: %s (%s)", nome, pdf_url)
+                    nome = f"{nome[:-4]}_{self._stem(pdf_url)}.pdf"
+                nomes.add(nome)
 
                 item = self.make_item(
                     pdf_url=pdf_url,
@@ -237,22 +273,14 @@ class FgvSpider(LexCorpusSpider):
                 response.url,
             )
 
-    def _classificar(self, texto_link, pdf_url, bloco_atual):
-        """Retorna (papel, tipo_prova, cargos_rotulo, multi_cargo)."""
+    def _classificar(self, texto_link, pdf_url):
+        """Gabaritos e provas de rótulo livre: (papel, tipo_prova, cargos_rotulo, multi_cargo)."""
         papel = self.classificar_papel(texto_link, pdf_url)
         if papel == "gabarito_definitivo":
             # gabarito consolidado cobre TODOS os blocos/tipos do concurso
             return ("gabarito_definitivo", None, {"*": "*"}, True)
         if papel == "gabarito_preliminar":
             return ("gabarito_preliminar", None, {"*": "*"}, True)
-
-        m_tipo = _RE_TIPO.match(texto_link)
-        if m_tipo:
-            tipo_prova = m_tipo.group(1)
-            if bloco_atual:
-                return ("prova", tipo_prova,
-                        {bloco_atual["slug"]: bloco_atual["rotulo"]}, False)
-            return ("prova", tipo_prova, {"geral": "Geral"}, False)
 
         if re.search(r"prova|caderno", texto_link, re.I):
             # prova com rótulo livre (ex.: "Prova Discursiva")
@@ -262,21 +290,25 @@ class FgvSpider(LexCorpusSpider):
         return (None, None, None, None)
 
     @staticmethod
-    def _nome_final(pdf_url, papel, concurso, bloco_atual, tipo_prova):
+    def _stem(pdf_url):
+        base = urlparse(pdf_url).path.rsplit("/", 1)[-1]
+        return slugify(base[:-4] if base.lower().endswith(".pdf") else base)
+
+    @classmethod
+    def _nome_final(cls, pdf_url, papel, concurso, cargo, tipo_prova):
         """Nomes opacos (b1101.pdf) viram nomes semânticos e únicos.
 
-        Prova:   {concurso}_{bloco}_tipo_{n}.pdf
+        Prova:   {concurso}_{cargo}_tipo_{n}.pdf (sem "Tipo N": {concurso}_{stem}.pdf)
         Gabarito:{concurso}_{papel}_{data-ou-stem}.pdf
         """
-        base = urlparse(pdf_url).path.rsplit("/", 1)[-1] or "arquivo.pdf"
-        stem = slugify(base[:-4] if base.lower().endswith(".pdf") else base)
+        stem = cls._stem(pdf_url)
         if papel == "prova":
             partes = [concurso]
-            if bloco_atual:
-                partes.append(bloco_atual["slug"])
+            if cargo:
+                partes.append(slugify(cargo))
             if tipo_prova:
                 partes.append(f"tipo_{tipo_prova}")
-            if len(partes) == 1:          # sem bloco nem tipo: mantém o stem
+            if len(partes) == 1:          # sem cargo nem tipo: mantém o stem
                 partes.append(stem)
             return "_".join(partes) + ".pdf"
         # gabarito: nome original costuma ser descritivo; opaco vira papel+stem

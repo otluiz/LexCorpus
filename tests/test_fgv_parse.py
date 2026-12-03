@@ -164,3 +164,56 @@ def test_parse_listagem_extrai_slugs_e_pagina():
     )
     assert saida_p2 == []
     assert "seducsp26tecnico" in spider._descobertos
+
+
+def _link(nome, texto, classe="Indent2"):
+    return (f'<p class="{classe}"><a href="/sites/default/files/concursos/{nome}.pdf">'
+            f'{texto}</a></p>')
+
+
+# Estrutura real de tjscservidor26, sefazmt23 e tjgo2025 (03/12/2026)
+HTML_CARGOS = "<html><body>" + "".join([
+    '<p>Provas Escritas</p>',
+    _link("sentenca-civel", "Juiz Substituto", "Indent1"),
+    '<p>Prova Discursiva</p><p class="Indent1">Auditor Fiscal (Manhã)</p>',
+    _link("disc-a", "Tipo 1"),
+    _link("comunicado", "COMUNICADO", ""),
+    '<p>Prova Objetiva</p><p>Nível Superior</p>',
+    '<p class="Indent1">Auditor Fiscal (Manhã)</p>',
+    _link("prova-1", "Tipo 1"), _link("prova-2", "Tipo 2"),
+    '<p class="Indent1">Auditor Fiscal (Tarde)</p>',
+    _link("prova-3", "Tipo 1"),
+    '<p class="Indent1">Analista</p>',
+    _link("analista-recursos-humanos-tipo-1", "Tipo 1"),
+    _link("prova-21", "Engenheiro Eletricista", "Indent1"),
+    _link("edital-n-15", "Edital n. 15/2026", ""),
+    _link("lista", "Engenheiro Eletricista", "Indent1"),
+    # reaplicação: mesmo cargo, turno e tipo em outra seção da página
+    '<p>Prova Objetiva (Reaplicação)</p><p class="Indent1">Auditor Fiscal (Manhã)</p>',
+    _link("reaplicacao-1", "Tipo 1"),
+]) + "</body></html>"
+
+
+def test_cargo_e_turno_entram_no_nome_e_nenhum_caderno_se_perde():
+    spider = FgvSpider(slug="sefazxx26")
+    items = list(spider.parse_concurso(make_response(spider.start_url, HTML_CARGOS)))
+
+    assert [(i["nome"], i["cargos"], i["tipo_prova"]) for i in items] == [
+        ("sefazxx26_auditor_fiscal_manha_tipo_1.pdf", ["auditor_fiscal_manha"], "1"),
+        ("sefazxx26_auditor_fiscal_manha_tipo_2.pdf", ["auditor_fiscal_manha"], "2"),
+        ("sefazxx26_auditor_fiscal_tarde_tipo_1.pdf", ["auditor_fiscal_tarde"], "1"),
+        # "recursos" na URL é o cargo, não recurso contra gabarito
+        ("sefazxx26_analista_tipo_1.pdf", ["analista"], "1"),
+        # caderno único: o link é o nome do cargo
+        ("sefazxx26_prova_21.pdf", ["engenheiro_eletricista"], "1"),
+        ("sefazxx26_auditor_fiscal_manha_tipo_1_reaplicacao_1.pdf",
+         ["auditor_fiscal_manha"], "1"),
+    ]
+    assert items[0]["cargos_rotulo"] == {"auditor_fiscal_manha": "Auditor Fiscal (Manhã)"}
+
+
+def test_sem_cabecalho_de_cargo_fica_geral():
+    spider = FgvSpider(slug="estagio")
+    html = "<p>Prova Objetiva</p>" + _link("x-tipo-1", "Tipo 1")
+    (item,) = spider.parse_concurso(make_response(spider.start_url, html))
+    assert (item["nome"], item["cargos"]) == ("estagio_tipo_1.pdf", ["geral"])
