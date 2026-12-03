@@ -434,8 +434,18 @@
    - [ ] FCC: o edital de gabaritos cobre vários cargos num único PDF —
          hoje vai cargos=["*"], multi_cargo=true (contrato §5, caso C).
          Extrair cargo exigiria parsear o PDF, o que é papel do LexLearn
-   - [ ] FGV: a página costuma agrupar prova por cargo — capturar o
-         contexto do link (cabeçalho da seção, texto do link)
+   - [X] FGV (03/12): cargo e turno saem do cabeçalho acima dos links e
+         entram no nome do arquivo. Sem eles o arquivo era
+         {concurso}_tipo_N.pdf, e os cargos disputavam o mesmo nome: nos 9
+         concursos coletados, 88 cadernos se perderam. Também passa a
+         coletar o cargo de caderno único (o link é o nome do cargo): mais 9
+   - [ ] FGV no gpu01: atualizar o scheduler, tirar os {concurso}_tipo_N.pdf
+         antigos (disco e estado) e coletar de novo os 9 concursos. Sem
+         tirar, o mesmo caderno fica com dois nomes
+   - [ ] FGV: comunicado, espelho de correção e prova prática ainda entram
+         como prova (ex.: rfb22_comunicado_prova_objetiva_receita.pdf)
+   - [ ] FGV: páginas antigas guardam o PDF fora de /concursos/ e não são
+         coletadas (ex.: angra2019, estagiomprj)
    - [ ] CEBRASPE: a API não amarra arquivo→cargo; manter ["*"] ou todos
    - [ ] agregador_generico/estrategia (07/08): o texto do link vira
          rótulo de cargo — heurística razoável, mas revisitar com dados
