@@ -155,7 +155,8 @@
          watchlist manual (mesma banca, órgão pelo slug, ano a ±1): "JÁ NO
          ACERVO? sefaz_al_19_auditor". Só avisa; o operador decide
    - [ ] LEVA CEBRASPE no gpu01 (script pronto em 13/10, aguarda o dono do
-         produto rodar): fiscal sefaz_rj_25_auditor (--slug), pref_mossoro_rn_24,
+         produto rodar; 08/12: NÃO rodou, a agenda só tem os 10 da FGV, e as
+         datas abaixo vão ser refeitas pela agenda quando rodar): fiscal sefaz_rj_25_auditor (--slug), pref_mossoro_rn_24,
          sefaz_rr_21; tribunais trf6_24, cnj_24, stj_24, tst_23, tj_es_23 (o
          teto). Descartados por já estarem no acervo: SEFAZ/AL 2020, SEEC/DF
          2020. Libera de 16/11 a 07/12, depois dos 10 da FGV
